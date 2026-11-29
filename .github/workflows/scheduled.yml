@@ -1,0 +1,43 @@
+name: Scheduled Health Check
+
+on:
+  schedule:
+    # Every Monday at 06:00 UTC = 09:00 EAT (UTC+3)
+    - cron: '0 6 * * 1'
+  # Lets you run it by hand from Actions > Scheduled Health Check > Run workflow
+  workflow_dispatch:
+
+jobs:
+  health-check:
+    name: Weekly Health Check
+    runs-on: ubuntu-latest
+    env:
+      # Set a repository variable called HEALTH_CHECK_URL to check a real API.
+      # Without it, the placeholder URL is used (and the check reports "down").
+      HEALTH_CHECK_URL: ${{ vars.HEALTH_CHECK_URL || 'https://your-api.railway.app/api/health' }}
+      # Empty when the secret is not set, so the Discord step is skipped.
+      DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+    steps:
+      - name: Check health endpoint
+        id: health
+        run: |
+          echo "Checking $HEALTH_CHECK_URL"
+          if curl -f -sS --max-time 15 "$HEALTH_CHECK_URL"; then
+            echo ""
+            echo "result=up" >> "$GITHUB_OUTPUT"
+          else
+            echo "Health check failed"
+            echo "result=down" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Log health check result
+        if: always()
+        run: |
+          echo "Health check completed at $(date -u). Status: ${{ job.status }}. API: ${{ steps.health.outputs.result }}"
+
+      - name: Notify Discord
+        if: always() && env.DISCORD_WEBHOOK_URL != ''
+        run: |
+          curl -f -sS -H "Content-Type: application/json" \
+            -d "{\"content\": \"Weekly health check completed at $(date -u). Status: ${{ job.status }}. API: ${{ steps.health.outputs.result }}\"}" \
+            "$DISCORD_WEBHOOK_URL"
